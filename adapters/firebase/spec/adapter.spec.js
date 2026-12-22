@@ -92,8 +92,8 @@ describe('getAdapter', () => {
 			const result = await adapter.signIn(credentials)
 
 			expect(result.type).toBe('error')
-			expect(result.error.message).toBe('Invalid credentials')
-			expect(result.error.code).toBe('auth/invalid-credential')
+			expect(result.error.message).toBe('Invalid credentials.')
+			expect(result.error.code).toBeUndefined()
 		})
 
 		it('should return error for unsupported OAuth provider', async () => {
@@ -159,8 +159,8 @@ describe('getAdapter', () => {
 			const result = await adapter.signUp(credentials)
 
 			expect(result.type).toBe('error')
-			expect(result.error.message).toBe('Email already in use')
-			expect(result.error.code).toBe('auth/email-already-in-use')
+			expect(result.error.message).toBe('Server error. Try again later.')
+			expect(result.error.code).toBeUndefined()
 		})
 	})
 
@@ -203,33 +203,22 @@ describe('getAdapter', () => {
 			expect(result).toEqual({ type: 'success', data: { session: null } })
 		})
 
-		it('should convert a raw Firebase User (server-side) to a session', () => {
+		it('should reject a raw client-supplied user object (cannot verify server-side)', () => {
 			const unauthMock = { currentUser: null }
 			const unauthAdapter = getAdapter(unauthMock)
 			const rawUser = { uid: 'u1', email: 'a@b.com', displayName: 'A B', photoURL: 'http://img' }
 			const result = unauthAdapter.synchronize(rawUser)
-			expect(result).toEqual({
-				type: 'success',
-				data: {
-					session: {
-						user: {
-							id: 'u1',
-							email: 'a@b.com',
-							role: 'user',
-							user_metadata: { full_name: 'A B', avatar_url: 'http://img' }
-						},
-						expires_in: 3600
-					}
-				}
-			})
+			expect(result.type).toBe('error')
+			expect(result.data?.session ?? null).toBeNull()
 		})
 
-		it('should pass through a fabricated session (server-side)', () => {
+		it('should reject a fabricated client-supplied session', () => {
 			const unauthMock = { currentUser: null }
 			const unauthAdapter = getAdapter(unauthMock)
-			const session = { user: { id: 'u1', email: 'a@b.com', role: 'user' }, expires_in: 3600 }
+			const session = { user: { id: 'u1', email: 'a@b.com', role: 'admin' }, expires_in: 3600 }
 			const result = unauthAdapter.synchronize(session)
-			expect(result).toEqual({ type: 'success', data: { session } })
+			expect(result.type).toBe('error')
+			expect(result.data?.session ?? null).toBeNull()
 		})
 	})
 
@@ -295,7 +284,7 @@ describe('getAdapter', () => {
 			expect(result).toEqual({
 				type: 'error',
 				code: 'access_denied',
-				message: 'User denied access'
+				message: 'Authentication failed. Please try signing in again.'
 			})
 		})
 
@@ -327,8 +316,8 @@ describe('transformResult', () => {
 
 		expect(result).toEqual({
 			type: 'error',
-			error: { message: 'Invalid credentials', code: 'auth/invalid-credential' },
-			message: 'Invalid credentials'
+			error: { message: 'Invalid credentials.' },
+			message: 'Invalid credentials.'
 		})
 	})
 
@@ -357,7 +346,7 @@ describe('transformResult', () => {
 
 		expect(result.type).toBe('error')
 		expect(result.error.code).toBeUndefined()
-		expect(result.error.message).toBe('Something went wrong')
+		expect(result.error.message).toBe('Server error. Try again later.')
 	})
 })
 

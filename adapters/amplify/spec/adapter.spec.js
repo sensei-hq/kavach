@@ -139,8 +139,8 @@ describe('getAdapter', () => {
 			const result = await adapter.signIn(credentials)
 
 			expect(result.type).toBe('error')
-			expect(result.error.message).toBe('Incorrect username or password')
-			expect(result.error.code).toBe('NotAuthorizedException')
+			expect(result.error.message).toBe('Invalid credentials.')
+			expect(result.error.code).toBeUndefined()
 		})
 	})
 
@@ -169,8 +169,8 @@ describe('getAdapter', () => {
 			const result = await adapter.signUp(credentials)
 
 			expect(result.type).toBe('error')
-			expect(result.error.message).toBe('An account with the given email already exists')
-			expect(result.error.code).toBe('UsernameExistsException')
+			expect(result.error.message).toBe('Server error. Try again later.')
+			expect(result.error.code).toBeUndefined()
 		})
 	})
 
@@ -212,7 +212,8 @@ describe('getAdapter', () => {
 
 			expect(result).toEqual({
 				type: 'error',
-				message: 'No current user'
+				error: { message: 'Invalid session' },
+				message: 'Invalid session'
 			})
 		})
 	})
@@ -280,7 +281,7 @@ describe('getAdapter', () => {
 			expect(result).toEqual({
 				type: 'error',
 				code: 'access_denied',
-				message: 'User denied access'
+				message: 'Authentication failed. Please try signing in again.'
 			})
 		})
 
@@ -312,8 +313,8 @@ describe('transformResult', () => {
 
 		expect(result).toEqual({
 			type: 'error',
-			error: { message: 'Invalid credentials', code: 'NotAuthorizedException' },
-			message: 'Invalid credentials'
+			error: { message: 'Invalid credentials.' },
+			message: 'Invalid credentials.'
 		})
 	})
 
@@ -342,7 +343,7 @@ describe('transformResult', () => {
 
 		expect(result.type).toBe('error')
 		expect(result.error.code).toBeUndefined()
-		expect(result.error.message).toBe('Something went wrong')
+		expect(result.error.message).toBe('Server error. Try again later.')
 	})
 })
 

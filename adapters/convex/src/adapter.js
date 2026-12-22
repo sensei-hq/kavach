@@ -40,9 +40,22 @@ export function decodeJwtPayload(token) {
  * @param {Object} credentials
  * @returns {import('kavach').AuthResult}
  */
+/** Credentials safe to hand back in an AuthResult: never the password. */
+function withoutPassword(credentials = {}) {
+	const safe = { ...(credentials ?? {}) }
+	delete safe.password
+	return safe
+}
+
 export function transformResult({ data, error } = {}, credentials = {}) {
 	if (error) {
-		const message = error.message || 'An error occurred'
+		// Never surface the provider's message — Convex Auth messages name
+		// the failure reason ("user not found", "invalid password", …).
+		// The raw text only selects between the two generic buckets.
+		const raw = typeof error?.message === 'string' ? error.message : ''
+		const message = /invalid|credential|password|not found|no user/i.test(raw)
+			? 'Invalid credentials.'
+			: 'Server error. Try again later.'
 		return {
 			type: 'error',
 			error: { message },
@@ -54,12 +67,12 @@ export function transformResult({ data, error } = {}, credentials = {}) {
 		return {
 			type: 'info',
 			data,
-			credentials,
+			credentials: withoutPassword(credentials),
 			message: `Magic link has been sent to "${credentials.email}".`
 		}
 	}
 
-	return { type: 'success', data, credentials }
+	return { type: 'success', data, credentials: withoutPassword(credentials) }
 }
 
 /**
@@ -111,7 +124,10 @@ export class ConvexAuthAdapter {
 			access_token: token,
 			refresh_token: '',
 			user,
-			expires_in: 3600
+			expires_in:
+				typeof payload?.exp === 'number'
+					? Math.max(0, payload.exp - Math.floor(Date.now() / 1000))
+					: 3600
 		}
 	}
 
@@ -152,7 +168,11 @@ export class ConvexAuthAdapter {
 			if (mode !== 'oauth' && mode !== 'magic' && this.client.isAuthenticated()) {
 				const session = await this.fetchSession()
 				if (session) {
-					return { type: 'success', data: { user: session.user, session }, credentials }
+					return {
+						type: 'success',
+						data: { user: session.user, session },
+						credentials: withoutPassword(credentials)
+					}
 				}
 			}
 
@@ -202,14 +222,18 @@ export class ConvexAuthAdapter {
 	/**
 	 * synchronize implementation
 	 *
-	 * Convex sessions are opaque tokens managed by the Convex client SDK.
-	 * The session object sent by the browser (from fetchSession / handleSignIn)
-	 * already has the correct shape, so we pass it through.
+	 * The supplied session is IGNORED: echoing it back would let any
+	 * caller mint a session (including a forged role) with one POST.
+	 * The session is derived only from the Convex client's own
+	 * authenticated token via fetchSession().
 	 *
-	 * @param {unknown} session
-	 * @returns {{data: {session: unknown}, error: null}}
+	 * @returns {Promise<{data: {session: unknown}, error: object|null}>}
 	 */
-	synchronize(session) {
+	async synchronize() {
+		const session = await this.fetchSession()
+		if (!session) {
+			return { data: { session: null }, error: { message: 'Invalid session' } }
+		}
 		return { data: { session }, error: null }
 	}
 

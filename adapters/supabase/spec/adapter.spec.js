@@ -174,12 +174,25 @@ describe('getAdapter', () => {
 		expect(mockClient.auth.signOut).toHaveBeenCalled()
 	})
 
-	it('should synchronize session', async () => {
+	it('should synchronize session forwarding only the token strings', async () => {
 		const adapter = getAdapter(mockClient)
-		await adapter.synchronize({ mock: 'session' })
-		expect(mockClient.auth.setSession).toHaveBeenCalledWith({
-			mock: 'session'
+		await adapter.synchronize({
+			access_token: 'a',
+			refresh_token: 'r',
+			user: { id: 'evil', role: 'admin' },
+			provider_token: 'gho_x'
 		})
+		expect(mockClient.auth.setSession).toHaveBeenCalledWith({
+			access_token: 'a',
+			refresh_token: 'r'
+		})
+	})
+
+	it('should reject a session without both tokens without calling setSession', async () => {
+		const adapter = getAdapter(mockClient)
+		const result = await adapter.synchronize({ mock: 'session' })
+		expect(result.type).toBe('error')
+		expect(mockClient.auth.setSession).not.toHaveBeenCalled()
 	})
 })
 
@@ -211,7 +224,7 @@ describe('transformResult', () => {
 		const transformed = transformResult(result)
 		expect(transformed).toEqual({
 			type: 'error',
-			error: { message: 'Error', status: 400 },
+			error: { message: 'Server error. Try again later.' },
 			message: 'Server error. Try again later.'
 		})
 	})
@@ -221,11 +234,7 @@ describe('transformResult', () => {
 		const transformed = transformResult(result)
 		expect(transformed).toEqual({
 			type: 'error',
-			error: {
-				status: 400,
-				name: 'AuthApiError',
-				message: 'Invalid credentials.'
-			},
+			error: { message: 'Invalid credentials.' },
 			message: 'Invalid credentials.'
 		})
 	})
@@ -247,7 +256,7 @@ describe('parseUrlError', () => {
 			type: 'error',
 			status: '400',
 			name: 'invalid request',
-			message: 'The request is missing a required parameter.'
+			message: 'Authentication failed. Please try signing in again.'
 		})
 	})
 })

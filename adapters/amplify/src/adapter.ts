@@ -23,12 +23,21 @@ export function transformResult(result: any, credentials: Record<string, unknown
 	const creds = omit(['password'], credentials)
 
 	if (result?.error) {
+		// Never surface the provider's message or code: NotAuthorized vs
+		// UserNotFound vs UsernameExists each enumerate account state.
 		const code = result.error.code || result.error.name || undefined
-		const message = result.error.message || 'An error occurred'
-		// Normalize to AuthResult shape
+		const CREDENTIAL_CODES = new Set([
+			'NotAuthorizedException',
+			'UserNotFoundException',
+			'UserNotConfirmedException'
+		])
+		const message =
+			typeof code === 'string' && CREDENTIAL_CODES.has(code)
+				? 'Invalid credentials.'
+				: 'Server error. Try again later.'
 		return {
 			type: 'error',
-			error: { message, code },
+			error: { message },
 			message
 		}
 	}
@@ -55,13 +64,12 @@ export function parseUrlError(url: string | { search?: string } | undefined): Au
 		const search = typeof url === 'string' ? url : (url?.search ?? '')
 		const params = new URLSearchParams(search)
 		const errorCode = params.get('error')
-		const errorMessage = params.get('error_description')
 
 		if (errorCode) {
 			return {
 				type: 'error' as const,
 				code: errorCode,
-				message: errorMessage || errorCode
+				message: 'Authentication failed. Please try signing in again.'
 			}
 		}
 	} catch {
@@ -147,8 +155,12 @@ export class AmplifyAuthAdapter extends BaseAdapter implements AuthAdapter {
 			const session = await fetchAuthSession()
 			const user = await getCurrentUser()
 			return { type: 'success', data: { session, user } }
-		} catch (error) {
-			return { type: 'error', message: (error as Error).message || 'An error occurred' }
+		} catch {
+			return {
+				type: 'error',
+				error: { message: 'Invalid session' },
+				message: 'Invalid session'
+			}
 		}
 	}
 

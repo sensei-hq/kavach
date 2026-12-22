@@ -37,26 +37,35 @@ export function transformResult(result: any, credentials: Record<string, unknown
 	// Ensure credentials object exists and strip sensitive fields
 	const creds = omit(['password'], credentials || {})
 
-	// Error case: prefer to expose an `error` object with `message` and `code`
-	if (result && result.error) {
-		const err = result.error
-		const message = err?.message ?? 'An error occurred'
-		const code = err?.code ?? err?.name
-		// Only return the keys the tests expect to assert exactly.
-		return {
-			type: 'error',
-			error: { message, code },
-			message
+	// Error case: NEVER surface the provider's message or code. Firebase
+	// distinguishes auth/user-not-found, auth/wrong-password and
+	// auth/email-already-in-use — each is a user-enumeration oracle.
+	// Credential-flavored codes collapse to one generic message,
+	// everything else to a generic retry prompt (the Supabase policy).
+	if (result && (result.error || (result.message && result.code))) {
+		const code = result.error?.code ?? result.error?.name ?? result.code
+		// Client-side configuration errors (raised by this adapter, not the
+		// provider) carry no enumeration risk — pass them through verbatim.
+		const PASSTHROUGH_CODES = new Set(['auth/unsupported-provider', 'auth/passkey-not-supported'])
+		if (typeof code === 'string' && PASSTHROUGH_CODES.has(code)) {
+			const message = result.error?.message ?? result.message ?? 'An error occurred'
+			return { type: 'error', error: { message, code }, message }
 		}
-	}
-
-	// If result is directly an error object (some callers may pass the raw error)
-	if (result && result.message && result.code) {
-		const message = result.message
-		const code = result.code
+		const CREDENTIAL_CODES = new Set([
+			'auth/invalid-credential',
+			'auth/wrong-password',
+			'auth/user-not-found',
+			'auth/invalid-email',
+			'auth/user-disabled',
+			'auth/too-many-requests'
+		])
+		const message =
+			typeof code === 'string' && CREDENTIAL_CODES.has(code)
+				? 'Invalid credentials.'
+				: 'Server error. Try again later.'
 		return {
 			type: 'error',
-			error: { message, code },
+			error: { message },
 			message
 		}
 	}
@@ -112,12 +121,13 @@ export function parseUrlError(url: string | { search?: string } | undefined): Au
 		const search = typeof url === 'string' ? url : (url?.search ?? '')
 		const params = new URLSearchParams(search)
 		const errorCode = params.get('error')
-		const errorMessage = params.get('error_description') || params.get('error_message')
 		if (errorCode) {
+			// The URL's error_description is provider free-text and varies
+			// per failure reason — never surface it (enumeration oracle).
 			return {
 				type: 'error',
 				code: errorCode,
-				message: errorMessage ? decodeURIComponent(errorMessage) : errorCode
+				message: 'Authentication failed. Please try signing in again.'
 			}
 		}
 	} catch {
@@ -260,34 +270,17 @@ export class FirebaseAuthAdapter extends BaseAdapter implements AuthAdapter {
 			}
 		}
 
-		// Server-side: convert whatever the client sent into the expected shape.
-		// Raw Firebase User objects have `uid`/`email` but no `user` wrapper.
-		// Fabricated sessions have `{ user: { id, email, role }, expires_in }`.
+		// Server-side: a client-supplied session object carries no proof
+		// (raw uid/email or a fabricated {user, role} are both forgeable
+		// with curl). Only the live SDK user above can establish a
+		// session; anything supplied is rejected rather than trusted.
+		// Server-side ID-token verification needs the Admin SDK — tracked
+		// as follow-up work, not silently skipped here.
 		if (session && typeof session === 'object') {
-			const s = session as Record<string, unknown>
-			// Raw Firebase User: has `uid` but no `user`
-			if ('uid' in s && !('user' in s)) {
-				return {
-					type: 'success',
-					data: {
-						session: {
-							user: {
-								id: s.uid,
-								email: s.email,
-								role: 'user',
-								user_metadata: {
-									full_name: s.displayName ?? undefined,
-									avatar_url: s.photoURL ?? undefined
-								}
-							},
-							expires_in: 3600
-						}
-					}
-				}
-			}
-			// Fabricated session: already has `{ user, expires_in }`
-			if ('user' in s) {
-				return { type: 'success', data: { session } }
+			return {
+				type: 'error',
+				error: { message: 'Invalid session' },
+				message: 'Invalid session'
 			}
 		}
 

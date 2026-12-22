@@ -96,7 +96,7 @@ describe('getAdapter', () => {
 			const credentials = { provider: 'password', email: 'a@b.com', password: 'wrong' }
 			const result = await adapter.signIn(credentials)
 			expect(result.type).toBe('error')
-			expect(result.error.message).toBe('Invalid credentials')
+			expect(result.error.message).toBe('Invalid credentials.')
 		})
 
 		it('should return current shape on OAuth sign in (before redirect)', async () => {
@@ -135,7 +135,7 @@ describe('getAdapter', () => {
 			const credentials = { email: 'a@b.com', password: '123456' }
 			const result = await adapter.signUp(credentials)
 			expect(result.type).toBe('error')
-			expect(result.error.message).toBe('Email already exists')
+			expect(result.error.message).toBe('Server error. Try again later.')
 		})
 	})
 
@@ -181,23 +181,36 @@ describe('getAdapter', () => {
 	})
 
 	describe('synchronize', () => {
-		it('should return session data', async () => {
-			const session = { access_token: 'xyz', refresh_token: 'abc' }
+		it('should derive the session from the client token, ignoring the supplied session', async () => {
 			const adapter = getAdapter(mockAuth)
-			const result = await adapter.synchronize(session)
-			expect(result).toEqual({ data: { session }, error: null })
+			const result = await adapter.synchronize({ access_token: 'xyz', refresh_token: 'abc' })
+			expect(result.error).toBeNull()
+			expect(result.data.session.access_token).not.toBe('xyz')
+			expect(result.data.session.user.id).toBe('user-convex-001')
+			expect(result.data.session.user.email).toBe('test@test.com')
 		})
 
-		it('should pass through a full session with user', () => {
+		it('should ignore a fabricated session claiming an admin role', async () => {
 			const session = {
 				access_token: 'xyz',
 				refresh_token: '',
-				user: { id: 'u1', email: 'a@b.com', role: 'user' },
+				user: { id: 'u1', email: 'a@b.com', role: 'admin' },
 				expires_in: 3600
 			}
 			const adapter = getAdapter(mockAuth)
-			const result = adapter.synchronize(session)
-			expect(result.data.session).toBe(session)
+			const result = await adapter.synchronize(session)
+			expect(result.data.session).not.toBe(session)
+			expect(result.data.session.user.role).toBe('user')
+		})
+
+		it('should error when the client has no authenticated session', async () => {
+			const unauth = createMockConvexAuth({
+				isAuthenticated: vi.fn().mockReturnValue(false)
+			})
+			const adapter = getAdapter(unauth)
+			const result = await adapter.synchronize({ user: { id: 'u1', role: 'admin' } })
+			expect(result.error).not.toBeNull()
+			expect(result.data?.session ?? null).toBeNull()
 		})
 	})
 
@@ -267,8 +280,8 @@ describe('transformResult', () => {
 		const result = transformResult({ error }, { provider: 'password' })
 		expect(result).toEqual({
 			type: 'error',
-			error: { message: 'Something failed' },
-			message: 'Something failed'
+			error: { message: 'Server error. Try again later.' },
+			message: 'Server error. Try again later.'
 		})
 	})
 

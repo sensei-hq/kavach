@@ -76,3 +76,37 @@ describe('SupabaseAuthAdapter.jwks', () => {
 		await expect(adapter.jwks()).rejects.toThrow()
 	})
 })
+
+describe('jwks() hardening', () => {
+	afterEach(() => {
+		vi.restoreAllMocks()
+		vi.unstubAllGlobals()
+	})
+
+	it('rejects a non-https, non-loopback base URL without fetching', async () => {
+		const fetchMock = vi.fn().mockResolvedValue(okResponse(DOC))
+		vi.stubGlobal('fetch', fetchMock)
+		const adapter = new SupabaseAuthAdapter({ supabaseUrl: 'http://proj.example.com' })
+		await expect(adapter.jwks()).rejects.toThrow(/https/)
+		expect(fetchMock).not.toHaveBeenCalled()
+	})
+
+	it('rejects a response that is not a JWKS document', async () => {
+		vi.stubGlobal('fetch', vi.fn().mockResolvedValue(okResponse({ nope: true })))
+		const adapter = new SupabaseAuthAdapter(fakeClient())
+		await expect(adapter.jwks()).rejects.toThrow(/not a JWKS document/)
+	})
+
+	it('stops serving a stale cache older than 24h on fetch failure', async () => {
+		const fetchMock = vi
+			.fn()
+			.mockResolvedValueOnce(okResponse(DOC))
+			.mockRejectedValueOnce(new Error('down'))
+		vi.stubGlobal('fetch', fetchMock)
+		const adapter = new SupabaseAuthAdapter(fakeClient())
+		const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000)
+		await expect(adapter.jwks()).resolves.toEqual(DOC)
+		now.mockReturnValue(1_000_000 + 25 * 60 * 60_000)
+		await expect(adapter.jwks()).rejects.toThrow('down')
+	})
+})
