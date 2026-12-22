@@ -104,8 +104,48 @@ export function validateRedundantRules(rules) {
  * @param {import('./types').RoutingRules} rules
  * @returns {import('./types').RoutingRules}
  */
+const RULE_KEYS = ['path', 'public', 'roles', 'fallback']
+
+/**
+ * Validate the SHAPE of a raw rule before defaults are filled in.
+ * Unknown keys are errors, not silently ignored: a typo like
+ * `{ role: 'admin' }` would otherwise fall through to the
+ * `roles: '*'` default and grant every authenticated user.
+ *
+ * @param {import('./types').RoutingRule} rule
+ * @returns {import('./types').RoutingRule}
+ */
+export function validateRuleShape(rule) {
+	const errors = [...(rule.errors ?? [])]
+	const unknown = Object.keys(rule).filter((key) => !RULE_KEYS.includes(key))
+	if (unknown.length) {
+		errors.push(`Unknown rule keys: ${unknown.join(', ')} (allowed: ${RULE_KEYS.join(', ')})`)
+	}
+	if ('public' in rule && typeof rule.public !== 'boolean') {
+		errors.push('public must be a boolean')
+	}
+	if (
+		'roles' in rule &&
+		typeof rule.roles !== 'string' &&
+		!(Array.isArray(rule.roles) && rule.roles.every((r) => typeof r === 'string'))
+	) {
+		errors.push("roles must be a string ('*' for any) or an array of strings")
+	}
+	if ('fallback' in rule && rule.fallback !== undefined) {
+		const fb = rule.fallback
+		const okNumber = typeof fb === 'number' && [401, 403, 404].includes(fb)
+		const okString =
+			typeof fb === 'string' && fb.startsWith('/') && !fb.startsWith('//') && !fb.startsWith('/\\')
+		if (!okNumber && !okString) {
+			errors.push('fallback must be 401, 403, 404 or a same-origin path')
+		}
+	}
+	if (errors.length) rule.errors = errors
+	return rule
+}
+
 export function validateRoutingRules(rules) {
-	rules = rules.map(fillMissingProps).map(validateRoutingRule)
+	rules = rules.map(validateRuleShape).map(fillMissingProps).map(validateRoutingRule)
 	rules = validateRedundantRules(rules)
 	return rules
 }

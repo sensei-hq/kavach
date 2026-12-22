@@ -133,15 +133,16 @@ describe('Router functions', () => {
 			})
 		})
 
-		it('should log and exclude rules with errors', () => {
-			const config = configureRules(
-				{
-					app: { home: '/home', login: '/login', logout: '/logout' },
-					rules: [{}, { path: '/auth' }, { path: '/public', public: true }]
-				},
-				logger
-			)
-			expect(logger.warn).not.toHaveBeenCalled()
+		it('should log and throw on rules with errors (fail closed)', () => {
+			expect(() =>
+				configureRules(
+					{
+						app: { home: '/home', login: '/login', logout: '/logout' },
+						rules: [{}, { path: '/auth' }, { path: '/public', public: true }]
+					},
+					logger
+				)
+			).toThrow(/invalid route rules detected/)
 			expect(logger.error).toHaveBeenCalledWith({
 				module: 'sentry',
 				method: 'configure',
@@ -154,32 +155,6 @@ describe('Router functions', () => {
 							depth: 0,
 							errors: ['Path must be a non-empty string']
 						}
-					]
-				}
-			})
-			expect(config).toEqual({
-				app: {
-					home: expect.any(Function),
-					login: '/login',
-					logout: '/logout',
-					session: '/auth/session',
-					unauthorized: null,
-					data: '/data',
-					rpc: '/rpc',
-					jwks: '/.well-known/jwks.json',
-					endpoints: ['/api', '/data', '/auth/session', '/.well-known/jwks.json']
-				},
-				public: [
-					{ path: '/auth/session', public: true, roles: '*' },
-					{ path: '/public', public: true, roles: '*' },
-					{ path: '/login', public: true, roles: '*' }
-				],
-				protected: {
-					'*': [
-						{ path: '/auth', public: false, roles: '*' },
-						{ path: '/home', public: false, roles: '*' },
-						{ path: '/logout', public: false, roles: '*' }
-						// { path: '/', public: false, roles: '*' }
 					]
 				}
 			})

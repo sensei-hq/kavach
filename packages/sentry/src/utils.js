@@ -24,6 +24,39 @@ export function fillMissingProps(route) {
 }
 
 /**
+ * Normalize a path for matching: decode percent-encoded characters
+ * once (so /%61dmin cannot slip past a /admin rule while the router
+ * serves the decoded path), treat backslashes as slashes, collapse
+ * duplicate slashes, and resolve dot segments. Applied to BOTH the
+ * request path and rule paths so encodings cannot desync them.
+ *
+ * @param {string} path
+ * @returns {string}
+ */
+export function normalizePath(path) {
+	if (typeof path !== 'string') return path
+	let normalized = path.replaceAll('\\', '/')
+	try {
+		normalized = decodeURI(normalized)
+	} catch {
+		// malformed percent-encoding: keep the raw form (fails matching)
+	}
+	normalized = normalized.replace(/\/{2,}/g, '/')
+	const parts = []
+	for (const segment of normalized.split('/')) {
+		if (segment === '.') continue
+		if (segment === '..') {
+			parts.pop()
+			continue
+		}
+		parts.push(segment)
+	}
+	normalized = parts.join('/')
+	if (!normalized.startsWith('/')) normalized = `/${normalized}`
+	return normalized
+}
+
+/**
  * Find the route that matches the path
  *
  * @param {Array<string>} routes
@@ -31,9 +64,10 @@ export function fillMissingProps(route) {
  * @returns {string}
  */
 export function findMatchingRoute(routes, path) {
+	const normalized = normalizePath(path)
 	return routes.find((route) => {
-		const routePath = typeof route === 'string' ? route : route.path
-		return path === routePath || path.startsWith(`${routePath}/`)
+		const routePath = normalizePath(typeof route === 'string' ? route : route.path)
+		return normalized === routePath || normalized.startsWith(`${routePath}/`)
 	})
 }
 

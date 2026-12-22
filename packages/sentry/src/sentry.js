@@ -8,7 +8,7 @@ import {
 	getRestrictedRoutes
 } from './processor.js'
 import { validateRoutingRules } from './validations.js'
-import { findMatchingRoute, isEndpointRoute, getRedirects } from './utils.js'
+import { findMatchingRoute, isEndpointRoute, getRedirects, normalizePath } from './utils.js'
 
 /**
  * Validate rules, log errors and warnings, and configure the rules.
@@ -26,12 +26,20 @@ export function configureRules(options, logger) {
 	rules = validateRoutingRules(rules)
 
 	const errors = rules.filter((rule) => Array.isArray(rule.errors))
-	if (errors.length)
+	if (errors.length) {
 		logger.error({
 			...logInfo,
 			data: { errors },
 			message: 'invalid rules detected'
 		})
+		// Fail closed: a misconfigured rule (typo'd key, dropped rule)
+		// must never silently weaken protection at runtime.
+		throw new Error(
+			`kavach sentry: invalid route rules detected for paths: ${errors
+				.map((rule) => rule.path ?? '(no path)')
+				.join(', ')}`
+		)
+	}
 
 	const warnings = rules.filter((rule) => Array.isArray(rule.warnings))
 	if (warnings.length)
@@ -88,6 +96,7 @@ function getRedirectResponse(role, app, path, fallback) {
  * @param {string}                          path
  */
 export function protectRoute(allowedRoutes, path) {
+	path = normalizePath(path)
 	const { app, routes, role } = allowedRoutes
 
 	// Check if login redirect is needed

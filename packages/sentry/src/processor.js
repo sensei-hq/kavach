@@ -1,5 +1,5 @@
 import { clone, omit, pick } from 'ramda'
-import { routeDepth } from './utils.js'
+import { routeDepth, normalizePath } from './utils.js'
 
 const appRouteKeys = [
 	'home',
@@ -125,10 +125,27 @@ export function getRestrictedRoutes(config, userRole) {
  * @returns {import('./types').AppRoute}
  */
 export function processAppRoutes(appRoutes) {
+	// Unknown keys (typos like `loginn`) were silently dropped by pick()
+	// below — a misspelled login route quietly breaks protection.
+	// Fail closed at startup instead.
+	const unknownKeys = Object.keys(appRoutes ?? {}).filter((key) => !appRouteKeys.includes(key))
+	if (unknownKeys.length) {
+		throw new Error(
+			`kavach sentry: unknown app route keys: ${unknownKeys.join(', ')} (valid: ${appRouteKeys.join(', ')})`
+		)
+	}
+
 	const routes = pick(appRouteKeys, {
 		...clone(defaultAppRoutes),
 		...appRoutes
 	})
+
+	for (const key of ['home', 'login', 'logout', 'session', 'unauthorized', 'data', 'rpc', 'jwks']) {
+		if (typeof routes[key] === 'string') routes[key] = normalizePath(routes[key])
+	}
+	if (Array.isArray(routes.endpoints)) {
+		routes.endpoints = routes.endpoints.map((e) => (typeof e === 'string' ? normalizePath(e) : e))
+	}
 
 	if (!Array.isArray(routes.endpoints)) {
 		routes.endpoints = [routes.endpoints]

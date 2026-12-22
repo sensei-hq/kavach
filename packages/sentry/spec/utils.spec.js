@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { findMatchingRoute, fillMissingProps, isEndpointRoute, routeDepth } from '../src/utils'
+import {
+	findMatchingRoute,
+	fillMissingProps,
+	isEndpointRoute,
+	routeDepth,
+	normalizePath
+} from '../src/utils'
 
 describe('utils', () => {
 	describe('routeDepth', () => {
@@ -66,5 +72,25 @@ describe('utils', () => {
 		it('should return false if the route is not an endpoint route', () => {
 			expect(isEndpointRoute(endpoints, '/home/about')).toBe(false)
 		})
+	})
+})
+
+describe('path normalization (security)', () => {
+	it('normalizePath decodes percent-encoded unreserved characters once', () => {
+		expect(normalizePath('/docs/%61dmin')).toBe('/docs/admin')
+		expect(normalizePath('/docs/%252fadmin')).toBe('/docs/%2fadmin')
+	})
+
+	it('normalizePath resolves dot segments, backslashes and duplicate slashes', () => {
+		expect(normalizePath('/docs/../admin')).toBe('/admin')
+		expect(normalizePath('/docs/./admin')).toBe('/docs/admin')
+		expect(normalizePath('/docs\\admin')).toBe('/docs/admin')
+		expect(normalizePath('//docs//admin')).toBe('/docs/admin')
+		expect(normalizePath('/')).toBe('/')
+	})
+
+	it('findMatchingRoute cannot be bypassed with encoded letters', () => {
+		expect(findMatchingRoute(['/docs/admin'], '/docs/%61dmin')).toBe('/docs/admin')
+		expect(findMatchingRoute(['/admin'], '/docs/../admin')).toBe('/admin')
 	})
 })

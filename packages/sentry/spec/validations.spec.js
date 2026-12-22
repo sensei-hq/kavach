@@ -4,6 +4,7 @@ import {
 	validatePathStartsWithSlash,
 	validatePath,
 	validateRoutingRule,
+	validateRoutingRules,
 	validateRedundantRules
 } from '../src/validations'
 import { clone } from 'ramda'
@@ -158,5 +159,32 @@ describe('validations', () => {
 			})
 			expect(validateRoutingRule(clone(input[4]))).toEqual({ path: '/' })
 		})
+	})
+})
+
+describe('rule shape validation (security)', () => {
+	it('flags unknown keys (typos like role: instead of roles:)', () => {
+		const [rule] = validateRoutingRules([{ path: '/admin', role: 'admin' }])
+		expect(rule.errors.join(' ')).toMatch(/unknown/i)
+	})
+
+	it('flags non-boolean public', () => {
+		const [rule] = validateRoutingRules([{ path: '/x', public: 'false' }])
+		expect(rule.errors.join(' ')).toMatch(/public/i)
+	})
+
+	it('flags invalid roles', () => {
+		const [rule] = validateRoutingRules([{ path: '/x', roles: 42 }])
+		expect(rule.errors.join(' ')).toMatch(/roles/i)
+	})
+
+	it('flags numeric fallbacks that are not deny statuses', () => {
+		const [rule] = validateRoutingRules([{ path: '/x', fallback: 200 }])
+		expect(rule.errors.join(' ')).toMatch(/fallback/i)
+	})
+
+	it('flags off-origin string fallbacks', () => {
+		const [rule] = validateRoutingRules([{ path: '/x', fallback: 'https://evil.example/phish' }])
+		expect(rule.errors.join(' ')).toMatch(/fallback/i)
 	})
 })
