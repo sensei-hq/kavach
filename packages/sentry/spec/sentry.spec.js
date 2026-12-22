@@ -38,7 +38,8 @@ describe('Router functions', () => {
 					unauthorized: null,
 					data: '/data',
 					rpc: '/rpc',
-					endpoints: ['/api', '/data', '/auth/session']
+					jwks: '/.well-known/jwks.json',
+					endpoints: ['/api', '/data', '/auth/session', '/.well-known/jwks.json']
 				},
 				protect: expect.any(Function),
 				setSession: expect.any(Function)
@@ -119,7 +120,8 @@ describe('Router functions', () => {
 					unauthorized: null,
 					data: '/data',
 					rpc: '/rpc',
-					endpoints: ['/api', '/data', '/auth/session']
+					jwks: '/.well-known/jwks.json',
+					endpoints: ['/api', '/data', '/auth/session', '/.well-known/jwks.json']
 				},
 				public: [{ path: '/auth', public: true, roles: '*' }],
 				protected: {
@@ -164,7 +166,8 @@ describe('Router functions', () => {
 					unauthorized: null,
 					data: '/data',
 					rpc: '/rpc',
-					endpoints: ['/api', '/data', '/auth/session']
+					jwks: '/.well-known/jwks.json',
+					endpoints: ['/api', '/data', '/auth/session', '/.well-known/jwks.json']
 				},
 				public: [
 					{ path: '/auth/session', public: true, roles: '*' },
@@ -218,7 +221,8 @@ describe('Router functions', () => {
 					unauthorized: null,
 					data: '/data',
 					rpc: '/rpc',
-					endpoints: ['/api', '/data', '/auth/session']
+					jwks: '/.well-known/jwks.json',
+					endpoints: ['/api', '/data', '/auth/session', '/.well-known/jwks.json']
 				},
 				public: [
 					{ path: '/auth/session', public: true, roles: '*' },

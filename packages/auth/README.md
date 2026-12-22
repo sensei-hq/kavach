@@ -115,6 +115,17 @@ landing pages are resolved by the `routes.home` function; per-route redirect ove
 rule's `fallback` (a number overrides the status, a string redirects). See
 [Sentry](../sentry/README.md) for the full route-rule reference.
 
+## JWKS endpoint
+
+When the adapter implements `jwks()`, kavach serves its JWKS document publicly at
+`/.well-known/jwks.json` (override or disable via the `jwks` app route — `null` disables).
+Downstream tooling (APIs, workers, CLIs) can then verify kavach-issued tokens against one
+stable URL on the app's own origin, without knowing which backend issued them or building
+per-backend verification workarounds. The document is served with a five-minute cache;
+verifiers should refetch on unknown `kid`s to follow key rotation. The Supabase adapter
+implements `jwks()` by proxying the project JWKS (cached, stale-on-error); other adapters
+publish theirs the same way by implementing the capability.
+
 ## Adapters
 
 | Package                    | Backend               |

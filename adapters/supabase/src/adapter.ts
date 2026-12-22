@@ -63,6 +63,9 @@ export function parseUrlError(url: string | { hash?: string } | undefined) {
  * SupabaseAuthAdapter - class-based adapter implementing AuthAdapter.
  * Extends BaseAdapter to reuse standard helpers.
  */
+/** How long a fetched JWKS document is served from cache. */
+const JWKS_TTL_MS = 300_000
+
 export class SupabaseAuthAdapter extends BaseAdapter implements AuthAdapter {
 	constructor(client: any, options?: any) {
 		// @ts-ignore - BaseAdapter constructor accepts (client, options)
@@ -146,6 +149,34 @@ export class SupabaseAuthAdapter extends BaseAdapter implements AuthAdapter {
 	public parseUrlError(url: string | { hash?: string } | undefined): AuthResult | null {
 		return parseUrlError(url)
 	}
+
+	/**
+	 * The project's JWKS document, fetched from the Supabase URL and
+	 * cached for five minutes. A failed refetch serves the stale copy
+	 * when one exists — rotated-out kids linger briefly, and verifiers
+	 * refetch through kavach on unknown kids anyway.
+	 */
+	public async jwks(): Promise<unknown> {
+		const now = Date.now()
+		if (this.jwksCache && now < this.jwksCache.expiresAt) {
+			return this.jwksCache.doc
+		}
+		const base = String(this.options?.jwksUrl ?? this.client?.supabaseUrl ?? '').replace(/\/$/, '')
+		try {
+			const res = await fetch(`${base}/auth/v1/.well-known/jwks.json`, {
+				headers: { accept: 'application/json' }
+			})
+			if (!res.ok) throw new Error(`JWKS fetch failed: ${res.status}`)
+			const doc = await res.json()
+			this.jwksCache = { doc, expiresAt: now + JWKS_TTL_MS }
+			return doc
+		} catch (error) {
+			if (this.jwksCache) return this.jwksCache.doc
+			throw error
+		}
+	}
+
+	private jwksCache?: { doc: unknown; expiresAt: number }
 
 	declare public capabilities?: string[]
 }

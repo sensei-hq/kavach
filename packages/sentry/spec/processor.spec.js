@@ -133,7 +133,8 @@ describe('Route Processor', () => {
 				unauthorized: null,
 				data: '/data',
 				rpc: '/rpc',
-				endpoints: ['/api', '/data', '/auth/session']
+				jwks: '/.well-known/jwks.json',
+				endpoints: ['/api', '/data', '/auth/session', '/.well-known/jwks.json']
 			})
 			expect(routes.home._path).toBe('/')
 		})
@@ -145,7 +146,7 @@ describe('Route Processor', () => {
 				logout: '/logout',
 				session: '/session',
 				unauthorized: '/',
-				endpoints: ['/api', '/data', '/session']
+				endpoints: ['/api', '/data', '/session', '/.well-known/jwks.json']
 			})
 			expect(routes).toEqual({
 				home: expect.any(Function),
@@ -155,7 +156,8 @@ describe('Route Processor', () => {
 				unauthorized: '/',
 				data: '/data',
 				rpc: '/rpc',
-				endpoints: ['/api', '/data', '/session']
+				jwks: '/.well-known/jwks.json',
+				endpoints: ['/api', '/data', '/session', '/.well-known/jwks.json']
 			})
 			expect(routes.home._path).toBe('/home')
 		})
@@ -170,7 +172,8 @@ describe('Route Processor', () => {
 				unauthorized: null,
 				data: '/data',
 				rpc: '/rpc',
-				endpoints: ['/api', '/auth/session']
+				jwks: '/.well-known/jwks.json',
+				endpoints: ['/api', '/auth/session', '/.well-known/jwks.json']
 			})
 		})
 
@@ -320,7 +323,8 @@ describe('Route Processor', () => {
 				{ path: '/logout', public: false },
 				{ path: '/unauthorized', public: false },
 				{ path: '/api', public: false },
-				{ path: '/data', public: false }
+				{ path: '/data', public: false },
+				{ path: '/.well-known/jwks.json', public: false }
 			])
 		})
 	})

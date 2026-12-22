@@ -9,7 +9,8 @@ const appRouteKeys = [
 	'endpoints',
 	'unauthorized',
 	'data',
-	'rpc'
+	'rpc',
+	'jwks'
 ]
 
 /** @type {import('./types').AppRoute} */
@@ -21,7 +22,8 @@ const defaultAppRoutes = {
 	unauthorized: null,
 	endpoints: ['/api', '/data'],
 	data: '/data',
-	rpc: '/rpc'
+	rpc: '/rpc',
+	jwks: '/.well-known/jwks.json'
 }
 
 const defaultRouteRules = {
@@ -134,6 +136,10 @@ export function processAppRoutes(appRoutes) {
 
 	if (!routes.endpoints.includes(routes.session)) {
 		routes.endpoints.push(routes.session)
+	}
+
+	if (routes.jwks && !routes.endpoints.includes(routes.jwks)) {
+		routes.endpoints.push(routes.jwks)
 	}
 
 	if (typeof routes.home !== 'function') {

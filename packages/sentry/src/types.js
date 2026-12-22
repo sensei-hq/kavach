@@ -7,6 +7,7 @@
  * @property {Array<string>} endpoints
  * @property {string} [data]
  * @property {string} [rpc]
+ * @property {string} [jwks] Path serving the adapter JWKS document; null disables it
  */
 
 /**

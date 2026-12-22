@@ -157,6 +157,13 @@ export interface AuthAdapter {
 	parseUrlError?: (
 		url: string | { hash?: string; search?: string } | undefined
 	) => AuthResult | null
+	/**
+	 * JWKS document for the tokens this adapter issues, served publicly
+	 * at the well-known route so downstream tooling can verify tokens
+	 * against one stable URL. Adapters that cannot publish keys omit it
+	 * (the route then 404s).
+	 */
+	jwks?: () => Promise<unknown>
 	capabilities?: string[]
 }
 

@@ -263,6 +263,42 @@ async function handleSessionSync(event, adapter, sentry, agents = {}) {
  * @param {import('kavach').Sentry} sentry
  * @returns {Promise<Response>}
  */
+/**
+ * Serve the adapter's JWKS document at the well-known route.
+ * Public by design: keys are public material, and verifiers refetch
+ * on unknown kids, so a short positive cache is safe. Adapter errors
+ * never leak upstream detail — consumers get a bare 500.
+ *
+ * @param {import('kavach').AuthAdapter} adapter
+ * @param {import('./types').KavachAgents} agents
+ * @returns {Promise<Response>}
+ */
+async function handleJwksRoute(adapter, agents) {
+	const logger = agents.logger.getContextLogger({ method: 'handleJwksRoute' })
+	const jsonError = (status, message) =>
+		new Response(JSON.stringify({ error: { message } }), {
+			status,
+			headers: { 'Content-Type': 'application/json' }
+		})
+
+	if (typeof adapter.jwks !== 'function') {
+		return jsonError(404, 'JWKS not available for this adapter')
+	}
+	try {
+		const doc = await adapter.jwks()
+		return new Response(JSON.stringify(doc), {
+			status: 200,
+			headers: {
+				'Content-Type': 'application/json',
+				'Cache-Control': 'public, max-age=300'
+			}
+		})
+	} catch (error) {
+		logger.error({ error, message: 'JWKS fetch failed' })
+		return jsonError(500, 'JWKS unavailable')
+	}
+}
+
 async function handleLogout(event, adapter, sentry) {
 	await adapter.signOut()
 	sentry.setSession(null)
@@ -320,6 +356,10 @@ function handleRouteProtection(adapter, agents, { event, resolve }) {
 
 	if (sentry.app.logout && pathname.startsWith(sentry.app.logout)) {
 		return handleLogout(event, adapter, sentry)
+	}
+
+	if (sentry.app.jwks && pathname.startsWith(sentry.app.jwks)) {
+		return handleJwksRoute(adapter, agents)
 	}
 
 	if (agents.dataFn && sentry.app.data && isDataRoute(pathname, sentry.app.data)) {
