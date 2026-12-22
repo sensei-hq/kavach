@@ -11,6 +11,46 @@ export function asObject(value, key = 'message') {
 	return value ? (typeof value === 'object' ? value : { [key]: value }) : {}
 }
 
+const REDACTED = '[redacted]'
+const MAX_DEPTH = 8
+/** Keys whose values never reach a log sink (substring match, fail-safe). */
+const SENSITIVE_KEY =
+	/pass(word)?|pwd|secret|token|authorization|cookie|credential|api[_-]?key|private[_-]?key|client[_-]?secret/i
+/** JWT-shaped strings (eyJ…) anywhere in a value, even under innocent keys. */
+const JWT_LIKE = /eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g
+
+/**
+ * Deep-copy a log payload with secrets removed: values under sensitive
+ * keys become '[redacted]', JWT-shaped substrings in strings are blanked,
+ * cycles and over-deep structures are cut. Auth flows log sessions and
+ * credentials-adjacent data; this is the last line before the sink.
+ *
+ * @param {*} value
+ * @param {number} [depth]
+ * @param {WeakSet<object>} [seen]
+ * @returns {*}
+ */
+export function redact(value, depth = 0, seen = new WeakSet()) {
+	if (value === null || value === undefined) return value
+	if (typeof value === 'string') return value.replace(JWT_LIKE, REDACTED)
+	if (typeof value !== 'object') return value
+	if (seen.has(value) || depth > MAX_DEPTH) return REDACTED
+	seen.add(value)
+	if (value instanceof Error) {
+		const out = { name: value.name, message: redact(value.message, depth + 1, seen) }
+		for (const [k, v] of Object.entries(value)) {
+			out[k] = SENSITIVE_KEY.test(k) ? REDACTED : redact(v, depth + 1, seen)
+		}
+		return out
+	}
+	if (Array.isArray(value)) return value.map((v) => redact(v, depth + 1, seen))
+	const out = {}
+	for (const [k, v] of Object.entries(value)) {
+		out[k] = SENSITIVE_KEY.test(k) ? REDACTED : redact(v, depth + 1, seen)
+	}
+	return out
+}
+
 /**
  * Generic logger function
  *
@@ -33,8 +73,8 @@ export async function log(writer, level, content, context = {}) {
 		logged_at: currentDate.toISOString(),
 		context,
 		message,
-		data,
-		error
+		data: redact(data),
+		error: redact(error)
 	})
 }
 

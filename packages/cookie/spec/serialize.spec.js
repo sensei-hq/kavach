@@ -85,8 +85,8 @@ describe('Cookie Serialize', () => {
 		expect(serialize('foo', 'bar', { sameSite: 'strict' })).toEqual('foo=bar; SameSite=Strict')
 		expect(serialize('foo', 'bar', { sameSite: 'Lax' })).toEqual('foo=bar; SameSite=Lax')
 		expect(serialize('foo', 'bar', { sameSite: 'lax' })).toEqual('foo=bar; SameSite=Lax')
-		expect(serialize('foo', 'bar', { sameSite: 'None' })).toEqual('foo=bar; SameSite=None')
-		expect(serialize('foo', 'bar', { sameSite: 'none' })).toEqual('foo=bar; SameSite=None')
+		expect(() => serialize('foo', 'bar', { sameSite: 'None' })).toThrow()
+		expect(() => serialize('foo', 'bar', { sameSite: 'none' })).toThrow()
 		expect(serialize('foo', 'bar', { sameSite: false })).toEqual('foo=bar')
 
 		expect(() =>
@@ -122,5 +122,14 @@ describe('Cookie Serialize', () => {
 				encode: identity
 			})
 		).toThrowError(/argument val is invalid/)
+	})
+})
+
+describe('SameSite=None guard', () => {
+	it('throws when sameSite is "none" without secure', () => {
+		expect(() => serialize('foo', 'bar', { sameSite: 'none' })).toThrow(/requires option secure/)
+	})
+	it('allows sameSite "none" with secure', () => {
+		expect(serialize('foo', 'bar', { sameSite: 'none', secure: true })).toContain('SameSite=None')
 	})
 })

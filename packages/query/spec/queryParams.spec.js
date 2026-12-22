@@ -86,3 +86,32 @@ describe('parseQueryParams', () => {
 		})
 	})
 })
+
+describe('hardening', () => {
+	it('clamps limit to [1, 1000] and offset to >= 0', () => {
+		expect(parseQueryParams({ limit: 999999 }).limit).toBe(1000)
+		expect(parseQueryParams({ limit: 0 }).limit).toBe(1)
+		expect(parseQueryParams({ limit: -5 }).limit).toBe(1)
+		expect(parseQueryParams({ offset: -10 }).offset).toBe(0)
+		expect(parseQueryParams({ limit: 3.9 }).limit).toBe(3)
+	})
+
+	it('rejects non-numeric limit/offset', () => {
+		expect(() => parseQueryParams({ limit: 'lots' })).toThrow()
+		expect(() => parseQueryParams({ offset: 'x' })).toThrow()
+	})
+
+	it('rejects embedding/alias column syntax', () => {
+		expect(() => parseQueryParams({ columns: '*,secrets(password)' })).toThrow()
+		expect(() => parseQueryParams({ columns: 'x:secrets' })).toThrow()
+		expect(() => parseQueryParams({ columns: '' })).toThrow()
+		expect(() => parseQueryParams({ columns: 'id; drop table users' })).toThrow()
+	})
+
+	it('still accepts plain column lists and *', () => {
+		expect(parseQueryParams({ columns: '*' }).columns).toBe('*')
+		expect(parseQueryParams({ columns: 'id, name ,profiles.id' }).columns).toBe(
+			'id,name,profiles.id'
+		)
+	})
+})

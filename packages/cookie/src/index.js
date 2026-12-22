@@ -184,6 +184,11 @@ export function serialize(name, val, options) {
 				str += '; SameSite=Strict'
 				break
 			case 'none':
+				// Browsers reject SameSite=None without Secure; fail loud at
+				// serialization instead of emitting a silently-dropped cookie.
+				if (!opt.secure) {
+					throw new TypeError('option sameSite "none" requires option secure')
+				}
 				str += '; SameSite=None'
 				break
 			default:

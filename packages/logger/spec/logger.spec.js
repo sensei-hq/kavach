@@ -229,3 +229,54 @@ describe('Logger', () => {
 		})
 	})
 })
+
+describe('redact', () => {
+	it('redacts values under sensitive keys recursively', async () => {
+		const { redact } = await import('../src/logger')
+		const out = redact({
+			user: 'jerry',
+			password: 'hunter2',
+			session: { access_token: 'aaa.bbb.ccc', refreshToken: 'r', nested: { api_key: 'k' } },
+			list: [{ authorization: 'Bearer x' }],
+			cookie: 'kavach-session=abc'
+		})
+		expect(out).toEqual({
+			user: 'jerry',
+			password: '[redacted]',
+			session: {
+				access_token: '[redacted]',
+				refreshToken: '[redacted]',
+				nested: { api_key: '[redacted]' }
+			},
+			list: [{ authorization: '[redacted]' }],
+			cookie: '[redacted]'
+		})
+	})
+
+	it('blanks JWT-shaped substrings in plain strings', async () => {
+		const { redact } = await import('../src/logger')
+		const jwt =
+			'eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3AAAA'
+		expect(redact(`seen ${jwt} ok`)).toBe('seen [redacted] ok')
+		expect(redact({ note: jwt })).toEqual({ note: '[redacted]' })
+	})
+
+	it('cuts cycles instead of recursing forever', async () => {
+		const { redact } = await import('../src/logger')
+		const a = { name: 'a' }
+		a.self = a
+		expect(redact(a)).toEqual({ name: 'a', self: '[redacted]' })
+	})
+
+	it('log() never writes secrets to the sink', async () => {
+		const w = { write: vi.fn() }
+		await log(w, 'error', {
+			message: 'login failed',
+			data: { email: 'a@b.com', password: 'hunter2' },
+			error: { token: 'sekrit' }
+		})
+		const written = w.write.mock.calls[0][0]
+		expect(written.data).toEqual({ email: 'a@b.com', password: '[redacted]' })
+		expect(written.error).toEqual({ token: '[redacted]' })
+	})
+})
