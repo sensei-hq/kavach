@@ -229,3 +229,30 @@ describe('agentsCommand entry', () => {
 		expect(fsExists(pjoin(cwd, '.claude/agents/kavach-authorization-reviewer.md'))).toBe(true)
 	})
 })
+
+describe('agent name traversal guard', () => {
+	it('installAgents rejects separator names', () => {
+		const cwd = mkdtempSync(pjoin(tmpdir(), 'kavach-agents-guard-'))
+		try {
+			const res = installAgents(['../evil', 'a/b'], { cwd })
+			expect(res.every((r) => r.status === 'unknown')).toBe(true)
+			expect(fsExists(pjoin(cwd, '.claude'))).toBe(false)
+		} finally {
+			rmSync(cwd, { recursive: true, force: true })
+		}
+	})
+
+	it('fetchAgents rejects separator names without fetching', async () => {
+		const cwd = mkdtempSync(pjoin(tmpdir(), 'kavach-agents-fetch-guard-'))
+		try {
+			const fetchImpl = vi.fn(() =>
+				Promise.resolve({ ok: true, text: () => Promise.resolve('pwned') })
+			)
+			const res = await fetchAgents(['../../evil'], { cwd, fetchImpl })
+			expect(res).toEqual([{ name: '../../evil', status: 'unknown' }])
+			expect(fetchImpl).not.toHaveBeenCalled()
+		} finally {
+			rmSync(cwd, { recursive: true, force: true })
+		}
+	})
+})

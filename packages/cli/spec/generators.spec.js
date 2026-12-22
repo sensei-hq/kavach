@@ -18,12 +18,12 @@ describe('generateConfigFile', () => {
 	it('should generate valid kavach.config.js content', () => {
 		const content = generateConfigFile(config)
 		expect(content).toContain('export default')
-		expect(content).toContain("adapter: 'supabase'")
-		expect(content).toContain("name: 'google'")
+		expect(content).toContain('adapter: "supabase"')
+		expect(content).toContain('name: "google"')
 		expect(content).toContain('cachedLogins: true')
-		expect(content).toContain("level: 'info'")
-		expect(content).toContain("table: 'audit.logs'")
-		expect(content).toContain("url: 'PUBLIC_SUPABASE_URL'")
+		expect(content).toContain('level: "info"')
+		expect(content).toContain('table: "audit.logs"')
+		expect(content).toContain('url: "PUBLIC_SUPABASE_URL"')
 	})
 })
 
@@ -47,5 +47,14 @@ describe('generateDataRoute', () => {
 		const content = generateDataRoute()
 		expect(content).toContain('export { GET, POST, PUT, PATCH, DELETE } from')
 		expect(content).toContain('kavach')
+	})
+})
+
+describe('generateConfigFile escaping', () => {
+	it('JSON-escapes string values so quotes/newlines cannot break out', () => {
+		const evil = "x'; process.exit(1); //"
+		const content = generateConfigFile({ adapter: evil })
+		expect(content).toContain(JSON.stringify(evil))
+		expect(content).not.toContain(`'${evil}'`)
 	})
 })

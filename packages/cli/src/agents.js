@@ -9,6 +9,7 @@ import {
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseFrontmatter } from './skills.js'
+import { isSafeName } from './fs.js'
 
 // The catalog ships inside the package: packages/cli/agents/ in dev/test,
 // node_modules/@kavach/cli/agents/ once installed. Agents are single .md files
@@ -52,6 +53,7 @@ export function installAgents(
 ) {
 	const targetRoot = resolve(cwd, '.claude', 'agents')
 	return names.map((name) => {
+		if (!isSafeName(name)) return { name, status: 'unknown' }
 		const src = join(agentsDir, `${name}.md`)
 		if (!existsSync(src)) return { name, status: 'unknown' }
 		const dest = join(targetRoot, `${name}.md`)
@@ -81,6 +83,10 @@ export async function fetchAgents(
 	const targetRoot = resolve(cwd, '.claude', 'agents')
 	const results = []
 	for (const name of names) {
+		if (!isSafeName(name)) {
+			results.push({ name, status: 'unknown' })
+			continue
+		}
 		const dest = join(targetRoot, `${name}.md`)
 		if (existsSync(dest) && !force) {
 			results.push({ name, status: 'skipped' })

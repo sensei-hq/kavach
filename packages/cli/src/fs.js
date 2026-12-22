@@ -18,6 +18,15 @@ export function fileExists(path) {
 	return existsSync(path)
 }
 
+/**
+ * A catalog name (skill/agent) must be one plain path segment: no
+ * separators, no leading dot — so `join(root, name)` can never escape root
+ * (e.g. `kavach skills add ../../evil` or a hostile remote catalog entry).
+ */
+export function isSafeName(name) {
+	return typeof name === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(name)
+}
+
 export function renameFile(from, to) {
 	renameSync(from, to)
 }

@@ -1,5 +1,6 @@
 import { readFileSync, readdirSync, existsSync, mkdirSync, cpSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { isSafeName } from './fs.js'
 import { fileURLToPath } from 'node:url'
 
 // The catalog ships inside the package: packages/cli/skills/ in dev/test,
@@ -54,6 +55,7 @@ export function installSkills(
 ) {
 	const targetRoot = resolve(cwd, '.claude', 'skills')
 	return names.map((name) => {
+		if (!isSafeName(name)) return { name, status: 'unknown' }
 		const src = join(skillsDir, name)
 		if (!existsSync(join(src, 'SKILL.md'))) return { name, status: 'unknown' }
 		const dest = join(targetRoot, name)

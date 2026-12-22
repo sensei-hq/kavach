@@ -6,7 +6,9 @@ function serializeJS(value, indent = 1) {
 	const padInner = '\t'.repeat(indent + 1)
 
 	if (value === null || value === undefined) return 'undefined'
-	if (typeof value === 'string') return `'${value}'`
+	// JSON.stringify, never raw interpolation: a value containing a quote,
+	// backslash or newline must not break out of the generated config file.
+	if (typeof value === 'string') return JSON.stringify(value)
 	if (typeof value === 'number' || typeof value === 'boolean') return String(value)
 
 	if (Array.isArray(value)) {
@@ -19,7 +21,10 @@ function serializeJS(value, indent = 1) {
 		const entries = Object.entries(value)
 		if (entries.length === 0) return '{}'
 		const props = entries
-			.map(([k, v]) => `${padInner}${k}: ${serializeJS(v, indent + 1)}`)
+			.map(
+				([k, v]) =>
+					`${padInner}${/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(k) ? k : JSON.stringify(k)}: ${serializeJS(v, indent + 1)}`
+			)
 			.join(',\n')
 		return `{\n${props}\n${pad}}`
 	}

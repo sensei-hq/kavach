@@ -25,7 +25,7 @@
 
 <!-- svelte-ignore a11y_click_events_have_key_events -->
 <div data-login-card onclick={handleClick} role="button" tabindex="0">
-	<img src={avatar} alt={name} />
+	<img src={avatar} alt={name} referrerpolicy="no-referrer" />
 	<span>{name}</span>
 	<span data-provider={provider} aria-hidden="true"></span>
 	{#if hasPasskey}

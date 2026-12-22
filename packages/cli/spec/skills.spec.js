@@ -194,3 +194,16 @@ describe('skillsCommand entry', () => {
 		expect(fsExists(pjoin(cwd, '.claude/skills/kavach-providers/SKILL.md'))).toBe(true)
 	})
 })
+
+describe('installSkills traversal guard', () => {
+	it('rejects names with path separators instead of writing outside the root', () => {
+		const cwd = mkdtempSync(pjoin(tmpdir(), 'kavach-skills-guard-'))
+		try {
+			const res = installSkills(['../../evil', '..\\evil', '/abs/path'], { cwd })
+			expect(res.every((r) => r.status === 'unknown')).toBe(true)
+			expect(fsExists(pjoin(cwd, '.claude'))).toBe(false)
+		} finally {
+			rmSync(cwd, { recursive: true, force: true })
+		}
+	})
+})
