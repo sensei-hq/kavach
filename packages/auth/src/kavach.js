@@ -10,7 +10,7 @@ import { setHeaderCookies } from './internal.js'
 import * as loginCache from './loginCache.js'
 import { getUserInfo } from './provider.js'
 import { getRequestData } from './request.js'
-import { injectLandingGuard, revealAfterSync } from './landing.js'
+import { injectLandingGuard, revealAfterSync, stripLandingFragment } from './landing.js'
 
 const pass = async () => {
 	/* Used as a placeholder */
@@ -31,9 +31,15 @@ function handleAuthUrlError(adapter, agents, url) {
 	})
 	const error = adapter.parseUrlError(url)
 	if (error) {
+		// Log origin + pathname only: the full URL can carry fragment
+		// access tokens and query credentials into the log stream.
+		const safeUrl =
+			typeof url === 'string'
+				? url.split('#')[0].split('?')[0]
+				: `${url.origin ?? ''}${url.pathname ?? ''}`
 		logger.error({
 			message: error.message,
-			data: { url },
+			data: { url: safeUrl },
 			error
 		})
 		authStatus.set({ error, message: error.message })
@@ -165,20 +171,83 @@ async function handleUnauthorizedAccess(agents, { event, resolve }) {
  * @param {*} session
  * @returns {object} cookie header
  */
-export function setCookieFromSession(session) {
+const SESSION_COOKIE_VERSION = 'v1'
+const hmacKeyCache = new Map()
+
+function base64urlEncode(bytes) {
+	let binary = ''
+	for (const byte of bytes) binary += String.fromCharCode(byte)
+	return btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '')
+}
+
+function base64urlDecode(value) {
+	const base64 = value.replaceAll('-', '+').replaceAll('_', '/')
+	const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, '=')
+	const binary = atob(padded)
+	return Uint8Array.from(binary, (c) => c.charCodeAt(0))
+}
+
+async function getHmacKey(secret) {
+	let key = hmacKeyCache.get(secret)
+	if (!key) {
+		key = await globalThis.crypto.subtle.importKey(
+			'raw',
+			new TextEncoder().encode(secret),
+			{ name: 'HMAC', hash: 'SHA-256' },
+			false,
+			['sign', 'verify']
+		)
+		hmacKeyCache.set(secret, key)
+	}
+	return key
+}
+
+async function signSessionPayload(json, secret) {
+	const key = await getHmacKey(secret)
+	const payload = base64urlEncode(new TextEncoder().encode(json))
+	const signature = await globalThis.crypto.subtle.sign(
+		'HMAC',
+		key,
+		new TextEncoder().encode(payload)
+	)
+	return `${SESSION_COOKIE_VERSION}.${payload}.${base64urlEncode(new Uint8Array(signature))}`
+}
+
+async function verifySessionPayload(value, secret) {
+	const parts = value.split('.')
+	if (parts.length !== 3 || parts[0] !== SESSION_COOKIE_VERSION) return null
+	const [, payload, signature] = parts
+	try {
+		const key = await getHmacKey(secret)
+		const valid = await globalThis.crypto.subtle.verify(
+			'HMAC',
+			key,
+			base64urlDecode(signature),
+			new TextEncoder().encode(payload)
+		)
+		if (!valid) return null
+		return JSON.parse(new TextDecoder().decode(base64urlDecode(payload)))
+	} catch {
+		return null
+	}
+}
+
+function sessionExpired(payload) {
+	return typeof payload?.exp === 'number' && payload.exp * 1000 <= Date.now()
+}
+
+export async function setCookieFromSession(session, secret) {
 	if (session) {
 		const maxAge = session.expires_in ?? 3600 //* 1000
-		return setHeaderCookies(
-			{
-				session: {
-					...pick(['refresh_token', 'access_token'], session),
-					user: getUserInfo(session.user)
-				}
-			},
-			{ maxAge }
-		)
+		const payload = {
+			...pick(['refresh_token', 'access_token'], session),
+			user: getUserInfo(session.user),
+			exp: Math.floor(Date.now() / 1000) + maxAge
+		}
+		const value = secret ? await signSessionPayload(JSON.stringify(payload), secret) : payload
+		return setHeaderCookies({ session: value }, { maxAge })
 	}
-	return setHeaderCookies({ session })
+	return setHeaderCookies({ session: null }, { maxAge: 0 })
 }
 /**
  * Synchronize session with the server
@@ -223,10 +292,37 @@ async function runSessionSyncHook(agents, session, event) {
 }
 
 async function handleSessionSync(event, adapter, sentry, agents = {}) {
-	const data = await getRequestData(event)
+	const jsonError = (status, message) =>
+		new Response(JSON.stringify({ error: { message } }), {
+			status,
+			headers: { 'Content-Type': 'application/json' }
+		})
+
+	// This endpoint plants the session cookie from a client-supplied
+	// session, so it must not be reachable by cross-site simple
+	// requests: POST only, JSON content type (forces a preflight for
+	// cross-origin calls), same-origin Origin/Referer when present,
+	// and the session is read from the body only — never the query
+	// string, where tokens would land in logs and history.
+	const method = event.request?.method
+	if (method && method !== 'POST') return jsonError(405, 'Method not allowed')
+
+	const headers = event.request?.headers
+	const origin = headers?.get?.('origin') || headers?.get?.('referer')
+	if (origin) {
+		try {
+			if (new URL(origin).origin !== event.url.origin) return jsonError(403, 'Forbidden')
+		} catch {
+			return jsonError(403, 'Forbidden')
+		}
+	}
+	const contentType = headers?.get?.('content-type') || ''
+	if (typeof headers?.get === 'function' && !contentType.includes('application/json')) {
+		return jsonError(415, 'Unsupported media type')
+	}
+
+	const data = await getRequestData(event, { includeQuery: false })
 	let session = null
-	let status = 200
-	let error = null
 
 	if (data.session) {
 		const result = await adapter.synchronize(data.session)
@@ -235,18 +331,29 @@ async function handleSessionSync(event, adapter, sentry, agents = {}) {
 			session = result.data.session
 			await runSessionSyncHook(agents, data.session, data.event)
 		} else {
-			status = 500
-			error = result.error
+			agents.logger?.error?.({
+				message: 'session sync failed',
+				data: { error: result.error?.message ?? 'invalid session' }
+			})
+			sentry.setSession(null)
+			const clearHeaders = await setCookieFromSession(null, agents.sessionSecret)
+			return new Response(JSON.stringify({ error: { message: 'Invalid session' } }), {
+				status: 401,
+				headers: { ...clearHeaders, 'Content-Type': 'application/json' }
+			})
 		}
-	} else {
-		await adapter.signOut()
 	}
+	// No session in the body: clear the cookie only. Never call
+	// adapter.signOut() here — the adapter client is shared
+	// process-wide, and an unauthenticated empty sync must not be
+	// able to sign out whoever the shared client currently serves.
+	// The response deliberately does not echo the session or tokens.
 
 	sentry.setSession(session)
-	const headers = setCookieFromSession(session)
-	return new Response(JSON.stringify({ session, error }), {
-		status,
-		headers: { ...headers, 'Content-Type': 'application/json' }
+	const responseHeaders = await setCookieFromSession(session, agents.sessionSecret)
+	return new Response(JSON.stringify({ ok: true }), {
+		status: 200,
+		headers: { ...responseHeaders, 'Content-Type': 'application/json' }
 	})
 }
 
@@ -299,10 +406,10 @@ async function handleJwksRoute(adapter, agents) {
 	}
 }
 
-async function handleLogout(event, adapter, sentry) {
+async function handleLogout(event, adapter, sentry, agents = {}) {
 	await adapter.signOut()
 	sentry.setSession(null)
-	const headers = setCookieFromSession(null)
+	const headers = await setCookieFromSession(null, agents.sessionSecret)
 	return new Response('', {
 		status: 303,
 		headers: { ...headers, location: event.url.origin + (sentry.app.login ?? '/') }
@@ -315,10 +422,30 @@ async function handleLogout(event, adapter, sentry) {
  * @param {object}   event
  * @returns {object} session
  */
-function parseSessionFromCookies(event) {
-	const cookieSession = event.cookies.get('session')
-
-	return cookieSession && cookieSession !== 'undefined' ? JSON.parse(cookieSession) : null
+async function parseSessionFromCookies(event, secret) {
+	try {
+		const raw = event.cookies.get('session')
+		if (!raw || raw === 'undefined') return null
+		let value = raw
+		try {
+			value = decodeURIComponent(raw)
+		} catch {
+			// already decoded by the framework; keep raw
+		}
+		if (value.startsWith(`${SESSION_COOKIE_VERSION}.`)) {
+			if (!secret) return null
+			const payload = await verifySessionPayload(value, secret)
+			return payload && !sessionExpired(payload) ? payload : null
+		}
+		// Unsigned legacy cookie. Accepted only when no signing secret is
+		// configured (see the createKavach warning) — a configured secret
+		// means unsigned cookies are forgeries by definition.
+		if (secret) return null
+		const parsed = JSON.parse(value)
+		return parsed && !sessionExpired(parsed) ? parsed : null
+	} catch {
+		return null
+	}
 }
 
 /**
@@ -331,6 +458,7 @@ function parseSessionFromCookies(event) {
 async function syncSessionWithServer(agents, event, session = null) {
 	const result = await fetch(agents.sentry.app.session, {
 		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify({ event, session })
 	})
 	return result
@@ -344,10 +472,10 @@ async function syncSessionWithServer(agents, event, session = null) {
  * @param {object}                             request
  * @returns {Promise<void>}
  */
-function handleRouteProtection(adapter, agents, { event, resolve }) {
+async function handleRouteProtection(adapter, agents, { event, resolve }) {
 	const { sentry } = agents
 	const { pathname } = event.url
-	event.locals.session = parseSessionFromCookies(event)
+	event.locals.session = await parseSessionFromCookies(event, agents.sessionSecret)
 	sentry.setSession(event.locals.session)
 
 	if (sentry.app.session && pathname.startsWith(sentry.app.session)) {
@@ -355,7 +483,7 @@ function handleRouteProtection(adapter, agents, { event, resolve }) {
 	}
 
 	if (sentry.app.logout && pathname.startsWith(sentry.app.logout)) {
-		return handleLogout(event, adapter, sentry)
+		return handleLogout(event, adapter, sentry, agents)
 	}
 
 	if (sentry.app.jwks && pathname.startsWith(sentry.app.jwks)) {
@@ -416,11 +544,17 @@ function handleAuthChange(adapter, agents) {
 				data: { event }
 			})
 			const key = sessionKey(session)
-			if (synced.key !== undefined && synced.key === key) return synced.result
+			if (synced.key !== undefined && synced.key === key) {
+				// Already synced — the landing fragment may still be in the URL.
+				stripLandingFragment()
+				return synced.result
+			}
 
 			const result = await syncSessionWithServer(agents, event, session)
 			if (result.status === 200) {
 				synced = { key, result }
+				// Session is the server's now; scrub the tokens from the URL.
+				stripLandingFragment()
 				invalidateAll()
 			}
 			return result
@@ -735,16 +869,26 @@ function getAgents(options) {
 			logout: options.app?.logout ?? options.logoutRoute
 		}
 	}
+	const kavachLogger = logger.getContextLogger({
+		package: '@kavach/svelte',
+		module: 'kavach'
+	})
+	const sessionSecret =
+		options.sessionSecret ?? globalThis.process?.env?.KAVACH_SESSION_SECRET ?? null
+	if (!sessionSecret) {
+		kavachLogger?.warn?.({
+			message:
+				'kavach: session cookie is UNSIGNED — anyone can forge a session (including user.role). Set KAVACH_SESSION_SECRET or options.sessionSecret.'
+		})
+	}
 	return {
-		logger: logger.getContextLogger({
-			package: '@kavach/svelte',
-			module: 'kavach'
-		}),
+		logger: kavachLogger,
 		sentry: createSentry(sentryOptions),
 		invalidateAll: options.invalidateAll ?? pass,
 		// The landing guard (#55) is on unless an app opts out.
 		pendingLanding: options.pendingLanding !== false,
 		onSessionSync: options.onSessionSync,
+		sessionSecret,
 		dataFn: options.data
 	}
 }
@@ -792,10 +936,11 @@ export function createKavach(adapter, options = {}) {
 		signOut: () => handleSignOut(adapter, agents),
 		onAuthChange: () => handleAuthChange(adapter, agents),
 		handle: (request) => handleRouteProtection(adapter, agents, request),
-		configure: ({ invalidateAll: inv, logger: log, onSessionSync: onSync } = {}) => {
+		configure: ({ invalidateAll: inv, logger: log, onSessionSync: onSync, sessionSecret } = {}) => {
 			if (inv) agents.invalidateAll = inv
 			if (log) agents.logger = log
 			if (onSync) agents.onSessionSync = onSync
+			if (sessionSecret) agents.sessionSecret = sessionSecret
 		},
 		actions: (schema) => options.data?.(schema),
 		getCachedLogins: () => loginCache.get(),

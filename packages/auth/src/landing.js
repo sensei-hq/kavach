@@ -21,6 +21,21 @@ export function isLanding(hash) {
 	return LANDING_FRAGMENT.test(hash)
 }
 
+/**
+ * Remove a synced landing's fragment from the address bar and history, so
+ * the session tokens do not linger in the URL after the sync succeeds.
+ * No-op when there is no landing fragment (or no browser globals).
+ *
+ * @param {{ location?: { hash?: string, pathname?: string, search?: string }, history?: { replaceState?: Function } }} [win]
+ * @returns {boolean} whether the fragment was stripped
+ */
+export function stripLandingFragment(win = globalThis) {
+	const { location, history } = win ?? {}
+	if (!history?.replaceState || !isLanding(location?.hash ?? '')) return false
+	history.replaceState(null, '', (location.pathname ?? '') + (location.search ?? ''))
+	return true
+}
+
 /** The <head> markup: mark pending before first paint, and hide the body meanwhile. */
 export function landingHead() {
 	return (

@@ -215,7 +215,9 @@ describe('kavach.handle — Response body serialization', () => {
 			locals: {},
 			request: {
 				method: 'POST',
-				headers: { get: vi.fn(() => 'application/json') },
+				headers: {
+					get: vi.fn((k) => (k.toLowerCase() === 'content-type' ? 'application/json' : null))
+				},
 				json: vi.fn().mockResolvedValue({ session: null })
 			}
 		}
@@ -227,7 +229,7 @@ describe('kavach.handle — Response body serialization', () => {
 		const text = await result.text()
 		expect(() => JSON.parse(text)).not.toThrow()
 		const body = JSON.parse(text)
-		expect(body).toHaveProperty('session')
+		expect(body).toEqual({ ok: true })
 	})
 })
 
@@ -444,7 +446,7 @@ describe('onSessionSync', () => {
 			locals: {},
 			request: {
 				method: 'POST',
-				headers: { get: () => 'application/json' },
+				headers: { get: (k) => (k.toLowerCase() === 'content-type' ? 'application/json' : null) },
 				json: () => Promise.resolve(body)
 			}
 		}
@@ -517,7 +519,9 @@ describe('onSessionSync', () => {
 			resolve: vi.fn()
 		})
 		expect(onSessionSync).not.toHaveBeenCalled()
-		expect(adapter.signOut).toHaveBeenCalled()
+		// Hardened: an empty sync must not sign out the shared
+		// server-side adapter client (other users' sessions).
+		expect(adapter.signOut).not.toHaveBeenCalled()
 	})
 
 	it('does not fail the sign-in when the hook throws', async () => {

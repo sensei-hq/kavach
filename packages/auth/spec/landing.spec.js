@@ -93,3 +93,24 @@ describe('revealAfterSync', () => {
 		expect(schedule).not.toHaveBeenCalled()
 	})
 })
+
+describe('stripLandingFragment', () => {
+	const fakeWin = (hash) => ({
+		location: { hash, pathname: '/dashboard', search: '?tab=1' },
+		history: { replaceState: vi.fn() }
+	})
+
+	it('strips a landing fragment, keeping path and query', async () => {
+		const { stripLandingFragment } = await import('../src/landing')
+		const win = fakeWin('#access_token=eyJ&refresh_token=r&type=magiclink')
+		expect(stripLandingFragment(win)).toBe(true)
+		expect(win.history.replaceState).toHaveBeenCalledWith(null, '', '/dashboard?tab=1')
+	})
+
+	it('is a no-op without a landing fragment', async () => {
+		const { stripLandingFragment } = await import('../src/landing')
+		const win = fakeWin('#section-2')
+		expect(stripLandingFragment(win)).toBe(false)
+		expect(win.history.replaceState).not.toHaveBeenCalled()
+	})
+})

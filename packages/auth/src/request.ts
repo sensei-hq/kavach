@@ -30,13 +30,16 @@ export async function getRequestBody(request: RequestLike): Promise<object> {
 	return (await request.json()) as object
 }
 
-export async function getRequestData(event: EventLike): Promise<Record<string, unknown>> {
+export async function getRequestData(
+	event: EventLike,
+	{ includeQuery = true }: { includeQuery?: boolean } = {}
+): Promise<Record<string, unknown>> {
 	const body = await getRequestBody(event.request)
-	const data = {
-		...Object.fromEntries(event.url.searchParams.entries()),
+	const query = includeQuery ? Object.fromEntries(event.url.searchParams.entries()) : {}
+	return {
+		...query,
 		...body
 	}
-	return data
 }
 
 export async function splitAuthData(event: EventLike) {

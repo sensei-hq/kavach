@@ -107,7 +107,7 @@ describe('Avatar functions', () => {
 	describe('gravatar', () => {
 		it('should return gravatar URL with default params', () => {
 			const result = gravatar('test@example.com')
-			expect(result).toMatch(/^\/\/www\.gravatar\.com\/avatar\/[a-f0-9]{32}\?/)
+			expect(result).toMatch(/^https:\/\/www\.gravatar\.com\/avatar\/[a-f0-9]{32}\?/)
 			expect(result).toContain('d=identicon')
 			expect(result).toContain('r=G')
 			expect(result).toContain('s=256')

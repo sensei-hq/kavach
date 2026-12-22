@@ -109,10 +109,11 @@ describe('kavach', () => {
 		})
 	})
 
-	it('should sign out on server when session is null', async () => {
+	it('should clear the cookie without signing out the shared client when session is null', async () => {
 		const kavach = createKavach(adapter)
 
 		const event = createMockEvent({
+			method: 'POST',
 			json: {},
 			url: { pathname: '/auth/session', origin: 'http://localhost:5173' }
 		})
@@ -120,11 +121,13 @@ describe('kavach', () => {
 		await kavach.handle({ event, resolve })
 		expect(event.locals.session).toBeFalsy()
 		expect(adapter.synchronize).not.toHaveBeenCalled()
-		expect(adapter.signOut).toHaveBeenCalled()
+		// An unauthenticated empty sync must not sign out the shared
+		// server-side adapter client other users depend on.
+		expect(adapter.signOut).not.toHaveBeenCalled()
 
-		expect(Response).toHaveBeenCalledWith(JSON.stringify({ session: null, error: null }), {
+		expect(Response).toHaveBeenCalledWith(JSON.stringify({ ok: true }), {
 			headers: {
-				'Set-Cookie': ['session=null; Max-Age=86400; Path=/; HttpOnly; Secure; SameSite=Strict'],
+				'Set-Cookie': ['session=null; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Strict'],
 				'Content-Type': 'application/json'
 			},
 			status: 200
@@ -134,32 +137,34 @@ describe('kavach', () => {
 
 	it('should return error when session is invalid', async () => {
 		const kavach = createKavach(adapter)
-		const error = 'Invalid session'
 		const session = {
 			user: { id: 'foo', role: 'authenticated' }
 		}
 		const event = createMockEvent({
+			method: 'POST',
 			json: {
 				session
 			},
 			url: { pathname: '/auth/session', origin: 'http://localhost:5173' }
 		})
 		adapter.synchronize = vi.fn().mockImplementationOnce(() => ({
-			error
+			error: 'provider detail that must not leak'
 		}))
 
 		await kavach.handle({ event, resolve })
 		expect(event.locals.session).toBeFalsy()
 		expect(adapter.synchronize).toHaveBeenCalledWith(session)
 		expect(adapter.signOut).not.toHaveBeenCalled()
-		// expect(Response).
-		expect(Response).toHaveBeenCalledWith(JSON.stringify({ session: null, error }), {
-			headers: {
-				'Set-Cookie': ['session=null; Max-Age=86400; Path=/; HttpOnly; Secure; SameSite=Strict'],
-				'Content-Type': 'application/json'
-			},
-			status: 500
-		})
+		expect(Response).toHaveBeenCalledWith(
+			JSON.stringify({ error: { message: 'Invalid session' } }),
+			{
+				headers: {
+					'Set-Cookie': ['session=null; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Strict'],
+					'Content-Type': 'application/json'
+				},
+				status: 401
+			}
+		)
 		expect(resolve).not.toHaveBeenCalled()
 	})
 
@@ -168,6 +173,7 @@ describe('kavach', () => {
 		const cookieOptions = `Max-Age=${maxAge}; Path=/; HttpOnly; Secure; SameSite=Strict`
 
 		const event = createMockEvent({
+			method: 'POST',
 			json: {
 				session
 			},
@@ -184,15 +190,15 @@ describe('kavach', () => {
 		expect(adapter.synchronize).toHaveBeenCalledWith(session)
 		expect(adapter.signOut).not.toHaveBeenCalled()
 
-		expect(Response).toHaveBeenCalledWith(JSON.stringify({ session, error: null }), {
-			headers: {
-				'Set-Cookie': [
-					`session=%7B%22refresh_token%22%3A%22zzz%22%2C%22access_token%22%3A%22xyz%22%2C%22user%22%3A%7B%22id%22%3A%22foo%22%2C%22role%22%3A%22authenticated%22%7D%7D; ${cookieOptions}`
-				],
-				'Content-Type': 'application/json'
-			},
-			status: 200
-		})
+		const [bodyArg, optsArg] = Response.mock.calls.at(-1)
+		expect(bodyArg).toBe(JSON.stringify({ ok: true }))
+		expect(optsArg.status).toBe(200)
+		const setCookie = optsArg.headers['Set-Cookie'][0]
+		expect(setCookie).toContain('session=')
+		expect(setCookie).toContain('%22refresh_token%22%3A%22zzz%22')
+		expect(setCookie).toContain('%22access_token%22%3A%22xyz%22')
+		expect(setCookie).toContain('%22exp%22%3A')
+		expect(setCookie).toContain(cookieOptions)
 		expect(resolve).not.toHaveBeenCalled()
 	})
 	it('should sign in using adapter', async () => {
@@ -225,6 +231,7 @@ describe('kavach', () => {
 		expect(adapter.signOut).toHaveBeenCalledWith()
 		expect(global.fetch).toHaveBeenCalledWith('/auth/session', {
 			body: JSON.stringify({ event: 'SIGNED_OUT', session: null }),
+			headers: { 'Content-Type': 'application/json' },
 			method: 'POST'
 		})
 
@@ -233,15 +240,16 @@ describe('kavach', () => {
 		}
 	})
 
-	it('should set event.locals', () => {
+	it('should set event.locals', async () => {
 		const event = createMockEvent({
+			method: 'POST',
 			json: {},
 			cookies: { session: JSON.stringify({ user: 'foo' }) },
 			url: { pathname: '/auth/session', origin: 'http://localhost:5173' }
 		})
 
 		const kavach = createKavach(adapter, { invalidateAll })
-		kavach.handle({ event, resolve })
+		await kavach.handle({ event, resolve })
 		expect(event.locals.session).toEqual(JSON.parse(event.cookies.get('session')))
 	})
 
@@ -418,7 +426,7 @@ describe('kavach', () => {
 				message: error.message,
 				error,
 				data: {
-					url: { pathname: '/auth/session', hash: '#' }
+					url: '/auth/session'
 				}
 			})
 		})

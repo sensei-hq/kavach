@@ -52,7 +52,7 @@ export function gravatar(
 	rating = 'G'
 ): string {
 	const hash = md5((email || '').trim().toLowerCase())
-	return `//www.gravatar.com/avatar/${hash}?d=${d}&r=${rating}&s=${size}`
+	return `https://www.gravatar.com/avatar/${hash}?d=${d}&r=${rating}&s=${size}`
 }
 
 export interface DerivedName {
