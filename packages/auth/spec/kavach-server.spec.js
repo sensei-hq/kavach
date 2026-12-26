@@ -563,3 +563,91 @@ describe('onSessionSync', () => {
 		expect(onSessionSync).toHaveBeenCalledTimes(1)
 	})
 })
+
+describe('kavach.handle — sentry bypass (dev/e2e)', () => {
+	const adapter = {
+		synchronize: vi.fn(),
+		signOut: vi.fn(),
+		onAuthChange: vi.fn(),
+		parseUrlError: vi.fn(() => null),
+		signIn: vi.fn(),
+		signUp: vi.fn()
+	}
+	const rules = [{ path: '/', roles: '*' }]
+	const request = () => ({
+		url: new URL('http://localhost/protected'),
+		cookies: { get: vi.fn(() => null) },
+		locals: {},
+		request: { method: 'GET' }
+	})
+	const okResolve = () =>
+		vi.fn(async () => {
+			await Promise.resolve()
+			return new globalThis.Response('ok', { status: 200 })
+		})
+	let savedBypass
+	let savedNodeEnv
+
+	beforeEach(() => {
+		globalThis.Response = OriginalResponse
+		savedBypass = process.env.KAVACH_SENTRY_BYPASS
+		savedNodeEnv = process.env.NODE_ENV
+	})
+	afterEach(() => {
+		vi.restoreAllMocks()
+		if (savedBypass === undefined) delete process.env.KAVACH_SENTRY_BYPASS
+		else process.env.KAVACH_SENTRY_BYPASS = savedBypass
+		if (savedNodeEnv === undefined) delete process.env.NODE_ENV
+		else process.env.NODE_ENV = savedNodeEnv
+	})
+
+	it('redirects 303 to login by default without a session cookie', async () => {
+		const kavach = createKavach(adapter, { app: { login: '/auth', home: '/' }, rules })
+		const resolve = okResolve()
+		const result = await kavach.handle({ event: request(), resolve })
+		expect(resolve).not.toHaveBeenCalled()
+		expect(result.status).toBe(303)
+		expect(result.headers.get('location')).toBe('http://localhost/auth')
+	})
+
+	it('env bypass serves the route instead of redirecting', async () => {
+		process.env.KAVACH_SENTRY_BYPASS = '1'
+		const logger = {
+			info: vi.fn(),
+			debug: vi.fn(),
+			error: vi.fn(),
+			warn: vi.fn(),
+			getContextLogger: vi.fn().mockReturnThis()
+		}
+		const kavach = createKavach(adapter, { app: { login: '/auth', home: '/' }, rules, logger })
+		const resolve = okResolve()
+		const result = await kavach.handle({ event: request(), resolve })
+		expect(resolve).toHaveBeenCalled()
+		expect(result.status).toBe(200)
+		expect(logger.warn.mock.calls.map((c) => c[0]?.message ?? '').join(' ')).toMatch(
+			/sentry bypass/i
+		)
+	})
+
+	it('options bypass serves the route', async () => {
+		const kavach = createKavach(adapter, {
+			app: { login: '/auth', home: '/' },
+			rules,
+			sentryBypass: true
+		})
+		const resolve = okResolve()
+		const result = await kavach.handle({ event: request(), resolve })
+		expect(resolve).toHaveBeenCalled()
+		expect(result.status).toBe(200)
+	})
+
+	it('production refuses the bypass', async () => {
+		process.env.KAVACH_SENTRY_BYPASS = '1'
+		process.env.NODE_ENV = 'production'
+		const kavach = createKavach(adapter, { app: { login: '/auth', home: '/' }, rules })
+		const resolve = okResolve()
+		const result = await kavach.handle({ event: request(), resolve })
+		expect(resolve).not.toHaveBeenCalled()
+		expect(result.status).toBe(303)
+	})
+})

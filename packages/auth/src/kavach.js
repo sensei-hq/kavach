@@ -881,9 +881,22 @@ function getAgents(options) {
 				'kavach: session cookie is UNSIGNED — anyone can forge a session (including user.role). Set KAVACH_SESSION_SECRET or options.sessionSecret.'
 		})
 	}
+	const envBypass = ['1', 'true'].includes(globalThis.process?.env?.KAVACH_SENTRY_BYPASS ?? '')
+	const sentryBypass =
+		(options.sentryBypass === true || envBypass) &&
+		globalThis.process?.env?.NODE_ENV !== 'production'
+	if (sentryBypass) {
+		kavachLogger?.warn?.({
+			message:
+				'kavach: sentry bypass ENABLED — route protection is off (dev/e2e only). Never enable with NODE_ENV=production.'
+		})
+	}
+	const sentry = createSentry(sentryOptions)
+	if (sentryBypass) sentry.protect = () => ({ status: 200 })
 	return {
 		logger: kavachLogger,
-		sentry: createSentry(sentryOptions),
+		sentry,
+		sentryBypass,
 		invalidateAll: options.invalidateAll ?? pass,
 		// The landing guard (#55) is on unless an app opts out.
 		pendingLanding: options.pendingLanding !== false,

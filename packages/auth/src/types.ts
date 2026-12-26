@@ -175,6 +175,8 @@ export interface KavachAgents {
 	invalidateAll: () => void
 	/** The landing guard (#55): hide a fragment landing's page until its session is the server's. */
 	pendingLanding: boolean
+	/** Dev/e2e sentry bypass (#68): protect() always allows. Never effective in production. */
+	sentryBypass?: boolean
 }
 
 export interface Credentials {
